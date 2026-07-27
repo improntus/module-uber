@@ -12,6 +12,7 @@
                    showInStore="1">
                 <label><![CDATA[<span class="uber-brand">Uber</span> Uber Configuration]]></label>
                 <fieldset_css>uber-top-section</fieldset_css>
+                <resource>Improntus_Uber::settings</resource>
                 <field id="customer_id" translate="label comment" type="text" sortOrder="10" showInWebsite="1">
                     <label>Customer ID</label>
                     <comment>Data provided by Uber</comment>

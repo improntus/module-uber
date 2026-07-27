@@ -11,6 +11,7 @@ use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Helper\AbstractHelper;
 use Magento\Framework\App\Helper\Context;
 use Magento\Framework\Encryption\EncryptorInterface;
+use Magento\Framework\Escaper;
 use Magento\Framework\Module\ModuleListInterface;
 use Magento\Framework\Stdlib\DateTime\TimezoneInterface;
 use Magento\Store\Model\ScopeInterface;
@@ -107,6 +108,11 @@ class Data extends AbstractHelper
     protected TimezoneInterface $timezoneInterface;
 
     /**
+     * @var Escaper $escaper
+     */
+    protected Escaper $escaper;
+
+    /**
      * @param EncryptorInterface $encryptor
      * @param ScopeConfigInterface $scopeConfig
      * @param Logger $logger
@@ -114,6 +120,7 @@ class Data extends AbstractHelper
      * @param Context $context
      * @param ModuleListInterface $moduleList
      * @param TimezoneInterface $timezoneInterface
+     * @param Escaper $escaper
      */
     public function __construct(
         EncryptorInterface $encryptor,
@@ -122,7 +129,8 @@ class Data extends AbstractHelper
         StoreManagerInterface $storeManager,
         Context $context,
         ModuleListInterface $moduleList,
-        TimezoneInterface $timezoneInterface
+        TimezoneInterface $timezoneInterface,
+        Escaper $escaper
     ) {
         $this->storeManager = $storeManager;
         $this->logger = $logger;
@@ -130,6 +138,7 @@ class Data extends AbstractHelper
         $this->scopeConfig = $scopeConfig;
         $this->moduleList = $moduleList;
         $this->timezoneInterface = $timezoneInterface;
+        $this->escaper = $escaper;
         parent::__construct($context);
     }
 
@@ -613,13 +622,22 @@ class Data extends AbstractHelper
      */
     public function getDriverAndEstimatedInfo($data): string
     {
-        $driverInfoComment = __('<b>Driver Name:</b> %1', $data['courier']['name'] ?? 'n/a') . '<br>';
+        $driverInfoComment = __(
+                '<b>Driver Name:</b> %1',
+                $this->escaper->escapeHtml($data['courier']['name'] ?? 'n/a')
+            ) . '<br>';
         $driverInfoComment .= __(
                 '<b>Vehicle Type:</b> %1',
-                ucfirst($data['courier']['vehicle_type']) ?? 'n/a'
+                $this->escaper->escapeHtml(ucfirst($data['courier']['vehicle_type'] ?? 'n/a'))
             ) . '<br>';
-        $driverInfoComment .= __('<b>Pickup estimated time:</b> %1', $data['pickup_ready'] ?? 'n/a') . '<br>';
-        $driverInfoComment .= __('<b>Dropoff estimated time:</b> %1', $data['dropoff_ready'] ?? 'n/a') . '<br>';
+        $driverInfoComment .= __(
+                '<b>Pickup estimated time:</b> %1',
+                $this->escaper->escapeHtml($data['pickup_ready'] ?? 'n/a')
+            ) . '<br>';
+        $driverInfoComment .= __(
+                '<b>Dropoff estimated time:</b> %1',
+                $this->escaper->escapeHtml($data['dropoff_ready'] ?? 'n/a')
+            ) . '<br>';
         return $driverInfoComment;
     }
 
@@ -634,7 +652,7 @@ class Data extends AbstractHelper
     {
         $deliveredComment = __(
                 'The order was delivered at <b>%1</b>',
-                $data['dropoff']['status_timestamp'] ?? 'n/a'
+                $this->escaper->escapeHtml($data['dropoff']['status_timestamp'] ?? 'n/a')
             ) . '<br>';
         // Get Verification Info
         if (isset($data['dropoff']['verification']) &&
@@ -659,14 +677,14 @@ class Data extends AbstractHelper
 
         // Barcode
         if (isset($data['barcodes'])) {
-            $verificationInfo .= __('Status: <b>%1</b>', $data['barcodes'][0]['scan_result']['outcome'] ?? 'n/a') . '<br>';
-            $verificationInfo .= __('Date: <b>%1</b>', $data['barcodes'][0]['scan_result']['timestamp'] ?? 'n/a') . '<br>';
+            $verificationInfo .= __('Status: <b>%1</b>', $this->escaper->escapeHtml($data['barcodes'][0]['scan_result']['outcome'] ?? 'n/a')) . '<br>';
+            $verificationInfo .= __('Date: <b>%1</b>', $this->escaper->escapeHtml($data['barcodes'][0]['scan_result']['timestamp'] ?? 'n/a')) . '<br>';
             $verificationMethod = __('Barcode');
         }
 
         // Picture
         if (isset($data['picture']) && !empty($data['picture']['image_url'])) {
-            $verificationInfo .= __('<a href="%1" target="_blank">View Picture</a>', $data['picture']['image_url']) . '<br>';
+            $verificationInfo .= __('<a href="%1" target="_blank">View Picture</a>', $this->escaper->escapeUrl($data['picture']['image_url'])) . '<br>';
             $verificationMethod = __('Picture');
         }
 
@@ -678,9 +696,9 @@ class Data extends AbstractHelper
 
         // Signature
         if (isset($data['signature']) && !empty($data['signature']['image_url'])) {
-            $verificationInfo .= __('Signer Name: <b>%1</b>', $data['signature']['signer_name'] ?? 'n/a') . '<br>';
-            $verificationInfo .= __('Signer Relationship: <b>%1</b>', $data['signature']['signer_relationship'] ?? 'n/a') . '<br>';
-            $verificationInfo .= '<a href="' . $data['signature']['image_url'] . '" target="_blank">' . __('View Signature') . '</a>';
+            $verificationInfo .= __('Signer Name: <b>%1</b>', $this->escaper->escapeHtml($data['signature']['signer_name'] ?? 'n/a')) . '<br>';
+            $verificationInfo .= __('Signer Relationship: <b>%1</b>', $this->escaper->escapeHtml($data['signature']['signer_relationship'] ?? 'n/a')) . '<br>';
+            $verificationInfo .= '<a href="' . $this->escaper->escapeUrl($data['signature']['image_url']) . '" target="_blank">' . __('View Signature') . '</a>';
             $verificationMethod = __('Signature');
         }
 
@@ -702,7 +720,7 @@ class Data extends AbstractHelper
         if (array_key_exists($cancellationReason, self::UBER_CANCELLATION_CODE)) {
             return __(self::UBER_CANCELLATION_CODE[$cancellationReason]);
         } else {
-            return $cancellationReason;
+            return $this->escaper->escapeHtml($cancellationReason);
         }
     }
 }

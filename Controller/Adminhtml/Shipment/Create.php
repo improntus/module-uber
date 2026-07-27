@@ -11,13 +11,14 @@ use Improntus\Uber\Helper\Data;
 use Improntus\Uber\Model\CreateShipment;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\Exception\InputException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Sales\Model\OrderRepository;
 
-class Create extends Action
+class Create extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Improntus_Uber::shipment_create';
 

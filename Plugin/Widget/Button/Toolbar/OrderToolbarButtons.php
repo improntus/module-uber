@@ -12,6 +12,7 @@ use Improntus\Uber\Model\OrderShipmentRepository;
 use Magento\Backend\Block\Widget\Button\ButtonList;
 use Magento\Backend\Block\Widget\Button\Toolbar;
 use Magento\Backend\Model\UrlInterface;
+use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Exception\InputException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\View\Element\AbstractBlock;
@@ -44,21 +45,43 @@ class OrderToolbarButtons
     protected OrderShipmentRepository $orderShipmentRepository;
 
     /**
+     * @var FormKey $formKey
+     */
+    protected FormKey $formKey;
+
+    /**
      * @param Data $helper
      * @param UrlInterface $urlInterface
      * @param OrderRepository $orderRepository
      * @param OrderShipmentRepository $orderShipmentRepository
+     * @param FormKey $formKey
      */
     public function __construct(
         Data $helper,
         UrlInterface $urlInterface,
         OrderRepository $orderRepository,
-        OrderShipmentRepository $orderShipmentRepository
+        OrderShipmentRepository $orderShipmentRepository,
+        FormKey $formKey
     ) {
         $this->helper = $helper;
         $this->urlInterface = $urlInterface;
         $this->orderRepository = $orderRepository;
         $this->orderShipmentRepository = $orderShipmentRepository;
+        $this->formKey = $formKey;
+    }
+
+    /**
+     * Build a CSRF-safe POST onclick handler that submits the given admin URL with the form key.
+     *
+     * @param string $url
+     * @return string
+     */
+    private function getPostOnClick(string $url): string
+    {
+        $formKey = $this->formKey->getFormKey();
+        return "var f=document.createElement('form');f.method='POST';f.action='{$url}';"
+            . "var k=document.createElement('input');k.type='hidden';k.name='form_key';k.value='{$formKey}';"
+            . "f.appendChild(k);document.body.appendChild(f);f.submit();return false;";
     }
 
     /**
@@ -100,7 +123,7 @@ class OrderToolbarButtons
                         'uber_ship',
                         [
                             'label' => __('Request Driver'),
-                            'onclick' => "location.href='{$baseUrl}'",
+                            'onclick' => $this->getPostOnClick($baseUrl),
                             'class' => 'uber-button'
                         ]
                     );
@@ -131,7 +154,8 @@ class OrderToolbarButtons
                         // Show POD Retrieval Button
                         $buttonOptions = json_encode([
                             'order_id' => $order->getId(),
-                            'url' => $this->urlInterface->getUrl('uber/order/pod')
+                            'url' => $this->urlInterface->getUrl('uber/order/pod'),
+                            'form_key' => $this->formKey->getFormKey()
                         ]);
                         $onclickJs = "jQuery('#uber_pod').orderUberPod($buttonOptions).orderUberPod('showPOD');";
                         $buttonList->add(
@@ -151,7 +175,7 @@ class OrderToolbarButtons
                             'uber_ship',
                             [
                                 'label' => $buttonLabel,
-                                'onclick' => "location.href='{$buttonAction}'",
+                                'onclick' => $this->getPostOnClick($buttonAction),
                                 'class' => 'uber-button'
                             ]
                         );

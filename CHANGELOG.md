@@ -1,6 +1,19 @@
 CHANGELOG
 ---------
 
+### 1.2.0 - 2026-07-27
+- Security: authenticate the status webhook before performing any action — validate the signature first, compare it in constant time, and reject requests when no signing key is configured.
+- Security: the missing-order cancellation path now uses the stored shipment data instead of values taken from the request body.
+- Security: return a single generic response to unauthenticated webhook callers, without disclosing order existence or internal errors.
+- Security: encrypt the Uber access token at rest.
+- Security: redact credentials, bearer tokens and customer data from logs.
+- Security: the admin Request Driver / Cancel Driver / Proof of Delivery actions now require a POST request with form key (CSRF protection).
+- Security: added ACL resources for Proof of Delivery and Organization delete, and restricted access to the API credentials.
+- Security: escape Proof of Delivery data in the admin and restrict rendered images to Uber domains.
+- Security: URL-encode the customer address sent to the rating endpoint and validate the organization id.
+- Fixed: suppress the Uber shipping method when the carrier returns no valid fee, instead of offering a 0.00 rate.
+- Improved: shipment record creation is now idempotent and the `order_id` column is indexed.
+
 ### 1.1.8 - 2026-02-04
 - Add compatibility with Monolog 2.x and 3.x for Adobe Commerce 2.4.6+.
 

@@ -8,13 +8,14 @@ namespace Improntus\Uber\Controller\Adminhtml;
 
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\Controller\Result\Redirect;
 use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Improntus\Uber\Api\ExecutorInterface;
 use Magento\Framework\Controller\ResultFactory;
 
-abstract class AbstractDelete extends Action
+abstract class AbstractDelete extends Action implements HttpPostActionInterface
 {
     /**
      * @var string

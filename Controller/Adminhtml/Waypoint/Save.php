@@ -16,6 +16,7 @@ use Improntus\Uber\Model\StoreRepository as uberStoreRepository;
 use Improntus\Uber\Model\Uber;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\Api\DataObjectHelper;
 use Magento\Framework\App\Request\DataPersistorInterface;
 use Magento\Framework\Encryption\Encryptor;
@@ -27,7 +28,7 @@ use Magento\Framework\Reflection\DataObjectProcessor;
 use Magento\Framework\Registry;
 use Magento\Framework\Serialize\SerializerInterface as Json;
 
-class Save extends Action
+class Save extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Improntus_Uber::waypoint_edit';
 

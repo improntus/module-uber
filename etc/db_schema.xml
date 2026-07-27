@@ -19,6 +19,9 @@
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="entity_id"/>
         </constraint>
+        <index referenceId="IMPRONTUS_UBER_ORDER_SHIPMENT_ORDER_ID" indexType="btree">
+            <column name="order_id"/>
+        </index>
     </table>
 
     <table name="improntus_uber_token" resource="default" comment="Uber Access Token data">

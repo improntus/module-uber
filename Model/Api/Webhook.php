@@ -104,43 +104,63 @@ class Webhook implements WebhookInterface
     ): array
     {
 
-        /**
-         * Has Enabled hooks integration?
-         */
-        if (!$this->helper->isWebhooksEnabled() && !$this->helper->isModuleEnabled()) {
-            return [["error" => false, "msg" => __("Integration Disabled")]];
-        }
-
         try {
-            if (!isset($data['external_id'])) {
-                throw new Exception(__('Missing External ID'));
-            }
-            $incrementId = $data['external_id'];
-            $order = $this->getOrderData($incrementId);
-            if ($order['orderId'] === null) {
-                // If the order associated with the shipment does not exist, we proceed to cancel it
-                try {
-                    $uberOrderShipment = $this->orderShipmentRepository->getByIncrementId($incrementId);
-                    if($uberOrderShipment->getUberShippingId() === null ||
-                        in_array($uberOrderShipment->getStatus(),['delivered','cancelled'])){
-                        throw new Exception(__('The order does not have active / in-progress shipments'));
-                    }
-                    // Cancel Uber Shipment
-                    $uberResponse = $this->uber->cancelShipping($delivery_id, $customer_id, $uberOrderShipment->getStoreId());
-                    if (!isset($uberResponse['id'])) {
-                        throw new Exception(__("Increment ID: $incrementId - Delivery ID: $delivery_id - Cannot cancel shipping order"));
-                    }
-                    throw new Exception(__("MISSING ORDER - Driver Call CANCELED - Increment ID: $incrementId - Delivery ID: $delivery_id - Cancellation ID: {$uberResponse['id']}"));
-                } catch (Exception $e) {
-                    throw new Exception($e->getMessage());
+            /**
+             * Pre-authentication phase. Every failure reached BEFORE a valid signature must return a
+             * SINGLE opaque error so an unauthenticated caller cannot distinguish a missing id, a
+             * non-existent shipment, or a bad signature (which would otherwise be an increment-id
+             * existence oracle). The real reason is only recorded in the debug log, never returned.
+             */
+            try {
+                if (!isset($data['external_id'])) {
+                    throw new Exception(__('Missing External ID'));
                 }
-                throw new Exception(__('Order not found - Cannot cancel shipping order'));
+                $incrementId = $data['external_id'];
+
+                /**
+                 * Load the PERSISTED shipment row first. It is the only trusted source for the store
+                 * scope (signing-key resolution) and for the delivery / customer identifiers. Never
+                 * trust these values from the request body. This read is required to establish trust
+                 * BEFORE any state mutation or external call is performed.
+                 */
+                $uberOrderShipment = $this->orderShipmentRepository->getByIncrementId($incrementId);
+                $storeId = (int)$uberOrderShipment->getStoreId();
+
+                /**
+                 * Validate Webhook Signature BEFORE any state mutation, order lookup or cancelShipping()
+                 */
+                $this->validateHookSignature($storeId);
+            } catch (Exception $preAuthException) {
+                $this->helper->logDebug(
+                    'Webhook pre-auth rejected: ' . $preAuthException->getMessage()
+                );
+                return [['error' => true, 'msg' => __('Invalid request')]];
             }
 
             /**
-             * Validate Webhook Signature
+             * Has Enabled hooks integration? (resolved at the shipment store scope)
              */
-            $this->validateHookSignature($order['orderStore']);
+            if (!$this->helper->isWebhooksEnabled($storeId) || !$this->helper->isModuleEnabled($storeId)) {
+                return [["error" => false, "msg" => __("Integration Disabled")]];
+            }
+
+            $order = $this->getOrderData($incrementId);
+            if ($order['orderId'] === null) {
+                // The order associated with the shipment does not exist; cancel it using ONLY the
+                // persisted shipment data (delivery id + configured customer id), never the request body.
+                $persistedDeliveryId = $uberOrderShipment->getUberShippingId();
+                $persistedCustomerId = $this->helper->getCustomerId($storeId);
+                if ($persistedDeliveryId === null ||
+                    in_array($uberOrderShipment->getStatus(), ['delivered', 'cancelled'], true)) {
+                    throw new Exception(__('The order does not have active / in-progress shipments'));
+                }
+                // Cancel Uber Shipment
+                $uberResponse = $this->uber->cancelShipping($persistedDeliveryId, $persistedCustomerId, $storeId);
+                if (!isset($uberResponse['id'])) {
+                    throw new Exception(__("Increment ID: $incrementId - Delivery ID: $persistedDeliveryId - Cannot cancel shipping order"));
+                }
+                throw new Exception(__("MISSING ORDER - Driver Call CANCELED - Increment ID: $incrementId - Delivery ID: $persistedDeliveryId - Cancellation ID: {$uberResponse['id']}"));
+            }
 
             // Get Order
             $order = $this->orderRepository->get($order['orderId']);
@@ -268,18 +288,16 @@ class Webhook implements WebhookInterface
         $requestBody = $this->request->getContent();
         $magentoWebhookSignatureKey = $this->helper->getWebhookSignature($storeId);
         $uberWebhookSignature = $this->request->getHeader('X-Postmates-Signature') ?: null;
-        if ($magentoWebhookSignatureKey === null || $uberWebhookSignature === null) {
+
+        // Fail closed: an empty OR missing signing key must NEVER authenticate a request.
+        if (empty($magentoWebhookSignatureKey) || empty($uberWebhookSignature)) {
             throw new Exception(__('Missing Webhook Signature'));
         }
 
-        // Compare Hashes
+        // Compare Hashes using a constant-time comparison. Do NOT log the signing key.
         $hashGenerated = hash_hmac('sha256', $requestBody, $magentoWebhookSignatureKey);
-        if ($hashGenerated !== $uberWebhookSignature) {
-            $this->helper->logDebug(json_encode([
-                'signature' => $magentoWebhookSignatureKey,
-                'webhookHash' => $uberWebhookSignature,
-                'hashGenerated' => $hashGenerated,
-            ]));
+        if (!hash_equals($hashGenerated, (string)$uberWebhookSignature)) {
+            $this->helper->logDebug('Webhook Signature mismatch');
             throw new Exception(__('Webhook Signature Invalid'));
         }
     }

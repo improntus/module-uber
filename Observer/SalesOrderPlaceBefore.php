@@ -13,6 +13,7 @@ use Improntus\Uber\Model\OrderShipmentFactory;
 use Magento\Checkout\Model\Session;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
+use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Quote\Api\CartRepositoryInterface;
 
 class SalesOrderPlaceBefore implements ObserverInterface
@@ -68,8 +69,15 @@ class SalesOrderPlaceBefore implements ObserverInterface
         $order = $observer->getEvent()->getOrder();
         if ($order->getShippingMethod() == self::CARRIER_CODE && $this->helper->isModuleEnabled()) {
             try {
+                // Find-or-create the shipment row so a re-fired sales_order_place_before event does
+                // not insert a duplicate row for the same order.
+                try {
+                    $orderShipping = $this->orderShipmentRepositoryInterface->getByIncrementId($order->getIncrementId());
+                } catch (NoSuchEntityException $e) {
+                    $orderShipping = $this->orderShipmentFactory->create();
+                }
+
                 // Get Data from Checkout Session
-                $orderShipping = $this->orderShipmentFactory->create();
                 $warehouseId = $this->checkoutSession->getUberWarehouseId() ?: null;
                 $warehouseName = $this->checkoutSession->getUberWarehouseName() ?: 'n/a';
 

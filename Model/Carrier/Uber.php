@@ -256,11 +256,18 @@ class Uber extends AbstractCarrierOnline implements CarrierInterface
                 $uberMethod->setMethodTitle($this->uberHelper->getShippingDescriptionOBH($orderStoreId));
             }
 
+            // Validate Fee: a missing or non-numeric fee means there is no valid quote.
+            // Suppress the method instead of offering a selectable 0.00 rate.
+            $estimateFee = $estimateData['fee'] ?? null;
+            if (!is_numeric($estimateFee)) {
+                throw new Exception(__('This shipping method is not available'));
+            }
+
             // Apply Free Ship?
             $isFreeShipping = $this->getConfigFlag('free_shipping') && $request->getFreeShipping();
 
             // Convert Price
-            $priceConverted = ($estimateData['fee'] ?? 0) / 100;
+            $priceConverted = (float)$estimateFee / 100;
 
             // Set Shipping Price
             if (!$isFreeShipping) {

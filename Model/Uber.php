@@ -16,6 +16,7 @@ use Improntus\Uber\Model\ResourceModel\TokenFactory as TokenModelFactory;
 use Improntus\Uber\Model\Rest\Webservice;
 use Magento\Framework\Api\SearchCriteriaBuilder;
 use Magento\Framework\DataObject;
+use Magento\Framework\Encryption\EncryptorInterface;
 use Magento\Framework\Locale\Resolver;
 
 use Magento\Framework\Stdlib\DateTime\DateTime;
@@ -30,6 +31,37 @@ class Uber
     protected const TOKEN_EXPIRATION_DAYS = 30;
 
     protected const UBER_AUTH_ENDPOINT = 'https://login.uber.com/oauth/v2/token';
+
+    /**
+     * Response keys whose value must be redacted (at any depth) before a payload is logged.
+     * Covers secrets plus dropoff / courier PII and proof-of-delivery blobs.
+     *
+     * @var string[]
+     */
+    private const RESPONSE_REDACT_KEYS = [
+        'access_token',
+        'tracking_url',
+        'document',
+        'image_url',
+        'signature',
+        'signer_name',
+        'signer_relationship',
+        'proof_of_delivery',
+        'verification',
+        'dropoff',
+        'pickup',
+        'courier',
+        'point_of_contact',
+        'dropoff_name',
+        'dropoff_phone_number',
+        'dropoff_address',
+        'pickup_name',
+        'pickup_phone_number',
+        'pickup_address',
+        'phone_number',
+        'phone_details',
+        'email',
+    ];
 
     /**
      * @var Data $helper
@@ -82,6 +114,11 @@ class Uber
     protected OrganizationRepositoryInterface $organizationRepository;
 
     /**
+     * @var EncryptorInterface $encryptor
+     */
+    protected EncryptorInterface $encryptor;
+
+    /**
      * @param Data $helper
      * @param Webservice $ws
      * @param Resolver $storeInterface
@@ -92,6 +129,7 @@ class Uber
      * @param TokenModelFactory $tokenModelFactory
      * @param SearchCriteriaBuilder $searchCriteriaBuilder
      * @param OrganizationRepositoryInterface $organizationRepository
+     * @param EncryptorInterface $encryptor
      */
     public function __construct(
         Data $helper,
@@ -103,7 +141,8 @@ class Uber
         DateTime $dateTime,
         TokenModelFactory $tokenModelFactory,
         SearchCriteriaBuilder $searchCriteriaBuilder,
-        OrganizationRepositoryInterface $organizationRepository
+        OrganizationRepositoryInterface $organizationRepository,
+        EncryptorInterface $encryptor
     ) {
         $this->ws = $ws;
         $this->helper = $helper;
@@ -115,6 +154,7 @@ class Uber
         $this->timezoneInterface = $timezoneInterface;
         $this->organizationRepository = $organizationRepository;
         $this->searchCriteriaBuilder = $searchCriteriaBuilder;
+        $this->encryptor = $encryptor;
     }
 
     /**
@@ -199,13 +239,13 @@ class Uber
 
         // Opps...
         if ($uberRequest->getStatusCode() !== 200) {
-            $this->helper->log(__("ERROR: Generate Uber Organization: %1", json_encode($responseBody)));
+            $this->helper->log(__("ERROR: Generate Uber Organization: %1", $this->sanitizeErrorBody($responseBody)));
             throw new Exception($responseBody['code']);
         }
 
         // Log Debug Mode
-        $this->helper->logDebug("Uber Create Organization Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Create Organization Response: " . json_encode($responseBody));
+        $this->helper->logDebug("Uber Create Organization Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Create Organization Response: " . json_encode($this->sanitizeResponse($responseBody)));
 
         // Return Data
         return $responseBody;
@@ -253,20 +293,10 @@ class Uber
         if ($uberRequest->getStatusCode() !== 200) {
             $error = json_decode($responseBody, true);
 
-            /**
-             * There are errors that return an invalid json and can generate an error.
-             * That is why if $error is null I use the 'raw' body
-             */
-            if ($error === null) {
-                $logMsg = $responseBody;
-            } else {
-                $logMsg = json_encode($error);
-            }
-
-            // Write log
+            // Write log (only code/message is logged - the full body may echo submitted PII)
             $this->helper->log("ERROR: Uber Shipping Create Request - CustomerID / OrganizationID: $organizationId");
-            $this->helper->log("ERROR: Uber Shipping Create Request: " . json_encode($requestData));
-            $this->helper->log("ERROR: Uber Shipping Create Response: $logMsg");
+            $this->helper->log("ERROR: Uber Shipping Create Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->log("ERROR: Uber Shipping Create Response: " . $this->sanitizeErrorBody($error));
 
             /**
              * If the error is invalid_params and metadata exists, return that message
@@ -284,8 +314,8 @@ class Uber
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Shipping Create Request - CustomerID / OrganizationID: $organizationId");
-        $this->helper->logDebug("Uber Shipping Create Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Shipping Create Response: $responseBody");
+        $this->helper->logDebug("Uber Shipping Create Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Shipping Create Response: " . json_encode($this->sanitizeResponse(json_decode($responseBody, true))));
 
         // Return Data
         return json_decode($responseBody, true);
@@ -330,20 +360,10 @@ class Uber
         if ($uberRequest->getStatusCode() !== 200) {
             $error = json_decode($responseBody, true);
 
-            /**
-             * There are errors that return an invalid json and can generate an error.
-             * That is why if $error is null I use the 'raw' body
-             */
-            if ($error === null) {
-                $logMsg = $responseBody;
-            } else {
-                $logMsg = json_encode($error);
-            }
-
-            // Write log
+            // Write log (only code/message is logged - the full body may echo submitted PII)
             $this->helper->log("ERROR: Uber Shipping Get Request - CustomerID / OrganizationID: $organizationId");
-            $this->helper->log("ERROR: Uber Shipping Get Request: " . json_encode($requestData));
-            $this->helper->log("ERROR: Uber Shipping Get Response: $logMsg");
+            $this->helper->log("ERROR: Uber Shipping Get Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->log("ERROR: Uber Shipping Get Response: " . $this->sanitizeErrorBody($error));
 
             /**
              * If the error is invalid_params and metadata exists, return that message
@@ -361,8 +381,8 @@ class Uber
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Shipping Get Request - CustomerID / OrganizationID: $organizationId");
-        $this->helper->logDebug("Uber Shipping Get Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Shipping Get Response: $responseBody");
+        $this->helper->logDebug("Uber Shipping Get Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Shipping Get Response: " . json_encode($this->sanitizeResponse(json_decode($responseBody, true))));
 
         // Return Data
         return json_decode($responseBody, true);
@@ -410,26 +430,18 @@ class Uber
         if ($uberRequest->getStatusCode() !== 200) {
             $error = json_decode($responseBody, true);
             $this->helper->log("ERROR: Uber Shipping Cancel - CustomerID / OrganizationID:  $organizationId");
-            $this->helper->log("ERROR: Uber Shipping Cancel Request: " . json_encode($requestData));
+            $this->helper->log("ERROR: Uber Shipping Cancel Request: " . json_encode($this->sanitizeRequestData($requestData)));
 
-            /**
-             * There are errors that return an invalid json and can generate an error.
-             * That is why if $error is null I use the 'raw' body
-             */
-            if ($error === null) {
-                $logMsg = $responseBody;
-            } else {
-                $logMsg = json_encode($error);
-            }
-            $this->helper->log("ERROR: Uber Shipping Cancel Response: $logMsg");
+            // Only code/message is logged - the full body may echo submitted PII
+            $this->helper->log("ERROR: Uber Shipping Cancel Response: " . $this->sanitizeErrorBody($error));
             $exceptionMsg = $error['message'] ?? $error['code'] ?? $error['error'] ?? $uberRequest->getReasonPhrase();
             throw new Exception($exceptionMsg, $uberRequest->getStatusCode());
         }
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Shipping Cancel - CustomerID / OrganizationID: $organizationId");
-        $this->helper->logDebug("Uber Shipping Cancel Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Shipping Cancel Response: " . $responseBody);
+        $this->helper->logDebug("Uber Shipping Cancel Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Shipping Cancel Response: " . json_encode($this->sanitizeResponse(json_decode($responseBody, true))));
 
         // Return Data
         return json_decode($responseBody, true);
@@ -477,15 +489,15 @@ class Uber
         // Opps...
         if ($uberRequest->getStatusCode() !== 200) {
             $this->helper->log("ERROR: Uber Delivery Quote CustomerID / OrganizationID: " . $organizationId);
-            $this->helper->log("ERROR: Uber Delivery Quote Request: " . json_encode($requestData));
-            $this->helper->log("ERROR: Uber Delivery Quote Response: " . json_encode($responseBody));
+            $this->helper->log("ERROR: Uber Delivery Quote Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->log("ERROR: Uber Delivery Quote Response: " . $this->sanitizeErrorBody($responseBody));
             throw new Exception($responseBody['message']);
         }
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Delivery Quote CustomerID / OrganizationID: " . $organizationId);
-        $this->helper->logDebug("Uber Delivery Quote Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Delivery Quote Response: " . json_encode($responseBody));
+        $this->helper->logDebug("Uber Delivery Quote Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Delivery Quote Response: " . json_encode($this->sanitizeResponse($responseBody)));
 
         // Return Data
         return $responseBody;
@@ -540,15 +552,15 @@ class Uber
         // Opps...
         if ($uberRequest->getStatusCode() !== 200) {
             $this->helper->log("ERROR: Uber Proof Of Delivery CustomerID / OrganizationID: " . $organizationId);
-            $this->helper->log("ERROR: Uber Proof Of Delivery Request: " . json_encode($requestData));
-            $this->helper->log("ERROR: Uber Proof Of Delivery Quote Response: " . json_encode($responseBody));
+            $this->helper->log("ERROR: Uber Proof Of Delivery Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->log("ERROR: Uber Proof Of Delivery Quote Response: " . $this->sanitizeErrorBody($responseBody));
             throw new Exception($responseBody['code'] ?? 'Desconocido');
         }
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Proof Of Delivery CustomerID / OrganizationID: " . $organizationId);
-        $this->helper->logDebug("Uber Proof Of Delivery Request: " . json_encode($requestData));
-        $this->helper->logDebug("Uber Proof Of Delivery Quote Response: " . json_encode($responseBody));
+        $this->helper->logDebug("Uber Proof Of Delivery Request: " . json_encode($this->sanitizeRequestData($requestData)));
+        $this->helper->logDebug("Uber Proof Of Delivery Quote Response: " . json_encode($this->sanitizeResponse($responseBody)));
 
         // Return Data
         return $responseBody;
@@ -588,6 +600,15 @@ class Uber
 
             // Generate new Access Token
             $tokenData = $this->generateAccessToken($storeId, $scope);
+        }
+
+        /**
+         * Decrypt the token at this single gateway so every Authorization-header consumer receives
+         * the plaintext value. The token is persisted encrypted; the in-memory model is not saved
+         * again after this point, so decrypting in place does not leak plaintext to the database.
+         */
+        if ($tokenData !== null && !empty($tokenData->getToken())) {
+            $tokenData->setToken((string)$this->encryptor->decrypt((string)$tokenData->getToken()));
         }
 
         // Return
@@ -641,8 +662,16 @@ class Uber
                 continue;
             }
 
-            // Get endpoint URL
-            $getWarehouseClosestEndpoint = $this->helper->buildRequestURL("direct/organizations/$organizationId/stores?address=$customerAddress");
+            // Validate the organization identifier before interpolating it into the request path
+            if (!preg_match('/^[A-Za-z0-9\-]+$/', (string)$organizationId)) {
+                $this->helper->log("ERROR: Uber Stores Closest - Invalid organization identifier");
+                continue;
+            }
+
+            // Get endpoint URL (encode the shopper address before it reaches the query string)
+            $getWarehouseClosestEndpoint = $this->helper->buildRequestURL(
+                "direct/organizations/{$organizationId}/stores?address=" . rawurlencode($customerAddress)
+            );
 
             // Send Request
             $uberRequest = $this->ws->doRequest($getWarehouseClosestEndpoint, $requestData, "GET");
@@ -652,9 +681,8 @@ class Uber
 
             // Request ERROR
             if ($uberRequest->getStatusCode() !== 200) {
-                $this->helper->log("Uber Stores Closest Customer Address: $customerAddress");
-                $this->helper->log("Uber Stores Closest Request: " . json_encode($requestData));
-                $this->helper->log(__("ERROR: Uber Stores Closest: %1", json_encode($responseBody)));
+                $this->helper->log("Uber Stores Closest Request: " . json_encode($this->sanitizeRequestData($requestData)));
+                $this->helper->log(__("ERROR: Uber Stores Closest: %1", $this->sanitizeErrorBody($responseBody)));
                 throw new Exception($responseBody['code'] ?? '');
             }
 
@@ -668,8 +696,7 @@ class Uber
 
         // Log Debug Mode
         $this->helper->logDebug("Uber Organization / Suborganizations: " . implode(", ", $suborganizations));
-        $this->helper->logDebug("Uber Stores Closest Customer Address: $customerAddress");
-        $this->helper->logDebug("Uber Stores Closest Request: " . json_encode($requestData));
+        $this->helper->logDebug("Uber Stores Closest Request: " . json_encode($this->sanitizeRequestData($requestData)));
         $this->helper->logDebug("Uber Stores Closest Response: " . json_encode($storesAllowed));
 
         // Return Data
@@ -734,8 +761,8 @@ class Uber
 
         // Request ERROR
         if ($uberRequest->getStatusCode() !== 200) {
-            $this->helper->log("ERROR: Get AccessToken Request: " . json_encode($requestData));
-            $this->helper->log("Response: " . json_encode($responseBody));
+            $this->helper->log("ERROR: Get AccessToken Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->log("Response: " . json_encode($this->sanitizeResponse($responseBody)));
             return null;
         }
 
@@ -749,18 +776,18 @@ class Uber
                 strtotime($storeCurrentDateTime . " +" . self::TOKEN_EXPIRATION_DAYS . " days")
             );
 
-            // Save Token
+            // Save Token (encrypted at rest)
             $tokenModel = $this->tokenFactory->create();
             $tokenModel->setStoreId($storeId ?? 1)
                 ->setExpirationDate($tokenExpiration)
-                ->setToken($responseBody['access_token'])
+                ->setToken($this->encryptor->encrypt($responseBody['access_token']))
                 ->setScope($scope);
             $tokenResourceModel = $this->tokenModelFactory->create();
             $tokenResourceModel->save($tokenModel);
 
             // Log Debug Mode
-            $this->helper->logDebug("Uber Generate Token Request: " . json_encode($requestData));
-            $this->helper->logDebug("Uber Generate Token Response: " . json_encode($responseBody));
+            $this->helper->logDebug("Uber Generate Token Request: " . json_encode($this->sanitizeRequestData($requestData)));
+            $this->helper->logDebug("Uber Generate Token Response: " . json_encode($this->sanitizeResponse($responseBody)));
 
             // Return
             return $tokenModel;
@@ -777,6 +804,20 @@ class Uber
      */
     private function validateToken($token): bool
     {
+        /**
+         * Invalidate any token whose stored value cannot be decrypted (e.g. legacy plaintext tokens
+         * written before encryption-at-rest was introduced). Forcing regeneration keeps the flow
+         * fail-safe and self-heals existing installations.
+         */
+        $storedToken = $token->getToken();
+        try {
+            if (empty($storedToken) || $this->encryptor->decrypt((string)$storedToken) === '') {
+                return false;
+            }
+        } catch (\Throwable $e) {
+            return false;
+        }
+
         // Validate Expiration Date
         $tokenExpirationDate = $token->getExpirationDate();
 
@@ -790,5 +831,90 @@ class Uber
 
         // Valid token
         return true;
+    }
+
+    /**
+     * sanitizeRequestData
+     *
+     * Redact credentials and customer PII from request data before it is written to any log.
+     * @param array $requestData
+     * @return array
+     */
+    private function sanitizeRequestData(array $requestData): array
+    {
+        $sanitized = $requestData;
+
+        // Authorization: Bearer <token>
+        if (isset($sanitized['headers']['Authorization'])) {
+            $sanitized['headers']['Authorization'] = '***REDACTED***';
+        }
+
+        // OAuth credentials
+        if (isset($sanitized['form_params']) && is_array($sanitized['form_params'])) {
+            foreach (['client_id', 'client_secret'] as $credentialKey) {
+                if (isset($sanitized['form_params'][$credentialKey])) {
+                    $sanitized['form_params'][$credentialKey] = '***REDACTED***';
+                }
+            }
+        }
+
+        // The body may carry customer PII (name / phone / address) - never log it verbatim
+        if (isset($sanitized['body'])) {
+            $sanitized['body'] = '***REDACTED***';
+        }
+
+        return $sanitized;
+    }
+
+    /**
+     * sanitizeResponse
+     *
+     * Recursively redact secrets and customer/courier PII from a response payload before it is
+     * written to any log. Strips access tokens, tracking URLs, dropoff / pickup / courier data,
+     * verification and proof-of-delivery blobs at any nesting depth.
+     * @param mixed $responseBody
+     * @return mixed
+     */
+    private function sanitizeResponse(mixed $responseBody): mixed
+    {
+        if (!is_array($responseBody)) {
+            return $responseBody;
+        }
+
+        foreach ($responseBody as $key => $value) {
+            if (is_string($key) && in_array($key, self::RESPONSE_REDACT_KEYS, true)) {
+                $responseBody[$key] = '***REDACTED***';
+                continue;
+            }
+            if (is_array($value)) {
+                $responseBody[$key] = $this->sanitizeResponse($value);
+            }
+        }
+
+        return $responseBody;
+    }
+
+    /**
+     * sanitizeErrorBody
+     *
+     * Reduce an Uber error payload to only its code / message for logging. The full body is never
+     * logged because error responses (e.g. invalid_params metadata) can echo submitted PII.
+     * @param mixed $error
+     * @return string
+     */
+    private function sanitizeErrorBody(mixed $error): string
+    {
+        if (!is_array($error)) {
+            return '***REDACTED***';
+        }
+
+        $safe = [];
+        foreach (['code', 'message'] as $key) {
+            if (isset($error[$key]) && is_scalar($error[$key])) {
+                $safe[$key] = $error[$key];
+            }
+        }
+
+        return $safe === [] ? '***REDACTED***' : (string)json_encode($safe);
     }
 }

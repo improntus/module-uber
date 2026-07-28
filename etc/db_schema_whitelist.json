@@ -11,6 +11,9 @@
             "verification": true,
             "status": true
         },
+        "index": {
+            "IMPRONTUS_UBER_ORDER_SHIPMENT_ORDER_ID": true
+        },
         "constraint": {
             "PRIMARY": true
         }

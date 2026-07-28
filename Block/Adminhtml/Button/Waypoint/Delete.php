@@ -6,6 +6,7 @@
 
 namespace Improntus\Uber\Block\Adminhtml\Button\Waypoint;
 
+use Magento\Framework\Data\Form\FormKey;
 use Magento\Framework\Registry;
 use Magento\Framework\UrlInterface;
 use Magento\Framework\View\Element\UiComponent\Control\ButtonProviderInterface;
@@ -23,13 +24,20 @@ class Delete implements ButtonProviderInterface
     private $url;
 
     /**
+     * @var FormKey
+     */
+    private $formKey;
+
+    /**
      * @param Registry $registry
      * @param UrlInterface $url
+     * @param FormKey $formKey
      */
-    public function __construct(Registry $registry, UrlInterface $url)
+    public function __construct(Registry $registry, UrlInterface $url, FormKey $formKey)
     {
         $this->registry = $registry;
         $this->url = $url;
+        $this->formKey = $formKey;
     }
 
     /**
@@ -43,7 +51,11 @@ class Delete implements ButtonProviderInterface
             $data = [
                 'label' => __('Delete Waypoint'),
                 'class' => 'delete',
-                'on_click' => "deleteConfirm('" . __('Are you sure you want to do this?') . "','{$this->getDeleteUrl()}')",
+                // Delete controller is POST-only (CSRF): confirm, then submit a form with the form key
+                'on_click' => "if (window.confirm('" . __('Are you sure you want to do this?') . "')) {"
+                    . "var f=document.createElement('form');f.method='POST';f.action='{$this->getDeleteUrl()}';"
+                    . "var k=document.createElement('input');k.type='hidden';k.name='form_key';k.value='{$this->formKey->getFormKey()}';"
+                    . "f.appendChild(k);document.body.appendChild(f);f.submit();} return false;",
                 'sort_order' => 50,
             ];
         }

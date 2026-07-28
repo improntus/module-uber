@@ -12,13 +12,15 @@ use Improntus\Uber\Model\OrderShipmentRepository;
 use Improntus\Uber\Model\Uber;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Sales\Api\OrderRepositoryInterface;
 use Magento\Framework\Serialize\Serializer\Json;
 
-class POD extends Action
+class POD extends Action implements HttpPostActionInterface
 {
+    public const ADMIN_RESOURCE = 'Improntus_Uber::pod';
 
     /**
      * @var JsonFactory $jsonFactory

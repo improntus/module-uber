@@ -11,13 +11,14 @@ use Improntus\Uber\Helper\Data;
 use Improntus\Uber\Model\CancelShipment;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
 use Magento\Framework\App\ResponseInterface;
 use Magento\Framework\Controller\ResultInterface;
 use Magento\Framework\Exception\InputException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Sales\Model\OrderRepository;
 
-class Cancel extends Action
+class Cancel extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Improntus_Uber::shipment_cancel';
 

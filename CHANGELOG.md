@@ -1,6 +1,9 @@
 CHANGELOG
 ---------
 
+### 1.1.9 - 2026-08-26
+- Add cache layer to findStores api endpoint to avoid multiple live requests for the same org id, store and address
+
 ### 1.1.8 - 2026-02-04
 - Add compatibility with Monolog 2.x and 3.x for Adobe Commerce 2.4.6+.
 

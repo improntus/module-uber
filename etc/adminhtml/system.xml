@@ -55,6 +55,23 @@
                     <validate>required-entry</validate>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
+                <field id="stores_cache" translate="label comment" type="select" sortOrder="31" showInDefault="1"
+                       showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>Cache Store Lookup</label>
+                    <validate>required-entry</validate>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <comment>Reuse the Uber store lookup for a given address instead of querying Uber on every shipping rate calculation. Disabling it sends one request per organization on every quote.</comment>
+                </field>
+                <field id="stores_cache_lifetime" translate="label comment tooltip" type="text" sortOrder="32"
+                       showInDefault="1" showInWebsite="1" showInStore="1" canRestore="1">
+                    <label>Store Lookup Cache Lifetime</label>
+                    <validate>required-entry validate-number validate-greater-than-zero</validate>
+                    <comment>How long a store lookup result stays valid. Expressed in minutes.</comment>
+                    <tooltip><![CDATA[Applies to addresses with and without coverage. Flush it from Cache Management (Uber Direct Stores) after changing store coverage in Uber.]]></tooltip>
+                    <depends>
+                        <field id="stores_cache">1</field>
+                    </depends>
+                </field>
                 <field id="source" translate="label" type="select" sortOrder="40" showInDefault="1" canRestore="1">
                     <label>Warehouse</label>
                     <validate>required-entry</validate>

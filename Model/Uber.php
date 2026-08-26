@@ -11,6 +11,7 @@ use Improntus\Uber\Api\Data\OrganizationInterface;
 use Improntus\Uber\Api\Data\TokenInterface;
 use Improntus\Uber\Api\OrganizationRepositoryInterface;
 use Improntus\Uber\Helper\Data;
+use Improntus\Uber\Model\Cache\StoresCache;
 use Improntus\Uber\Model\ResourceModel\Token\CollectionFactory as TokenCollection;
 use Improntus\Uber\Model\ResourceModel\TokenFactory as TokenModelFactory;
 use Improntus\Uber\Model\Rest\Webservice;
@@ -82,6 +83,11 @@ class Uber
     protected OrganizationRepositoryInterface $organizationRepository;
 
     /**
+     * @var StoresCache $storesCache
+     */
+    protected StoresCache $storesCache;
+
+    /**
      * @param Data $helper
      * @param Webservice $ws
      * @param Resolver $storeInterface
@@ -92,6 +98,7 @@ class Uber
      * @param TokenModelFactory $tokenModelFactory
      * @param SearchCriteriaBuilder $searchCriteriaBuilder
      * @param OrganizationRepositoryInterface $organizationRepository
+     * @param StoresCache $storesCache
      */
     public function __construct(
         Data $helper,
@@ -103,7 +110,8 @@ class Uber
         DateTime $dateTime,
         TokenModelFactory $tokenModelFactory,
         SearchCriteriaBuilder $searchCriteriaBuilder,
-        OrganizationRepositoryInterface $organizationRepository
+        OrganizationRepositoryInterface $organizationRepository,
+        StoresCache $storesCache
     ) {
         $this->ws = $ws;
         $this->helper = $helper;
@@ -115,6 +123,7 @@ class Uber
         $this->timezoneInterface = $timezoneInterface;
         $this->organizationRepository = $organizationRepository;
         $this->searchCriteriaBuilder = $searchCriteriaBuilder;
+        $this->storesCache = $storesCache;
     }
 
     /**
@@ -641,28 +650,17 @@ class Uber
                 continue;
             }
 
-            // Get endpoint URL
-            $getWarehouseClosestEndpoint = $this->helper->buildRequestURL("direct/organizations/$organizationId/stores?address=$customerAddress");
-
-            // Send Request
-            $uberRequest = $this->ws->doRequest($getWarehouseClosestEndpoint, $requestData, "GET");
-
-            // Get Body / Content
-            $responseBody = json_decode($uberRequest->getBody()->getContents(), true);
-
-            // Request ERROR
-            if ($uberRequest->getStatusCode() !== 200) {
-                $this->helper->log("Uber Stores Closest Customer Address: $customerAddress");
-                $this->helper->log("Uber Stores Closest Request: " . json_encode($requestData));
-                $this->helper->log(__("ERROR: Uber Stores Closest: %1", json_encode($responseBody)));
-                throw new Exception($responseBody['code'] ?? '');
-            }
+            // Get Stores for this Organization
+            $stores = $this->getOrganizationStores(
+                (string)$organizationId,
+                $customerAddress,
+                $requestData,
+                $storeId
+            );
 
             // Add Stores
-            if (!empty($responseBody['stores']) && is_array($responseBody['stores'])) {
-                foreach ($responseBody['stores'] as $store) {
-                    $storesAllowed['stores'][] = $store;
-                }
+            foreach ($stores as $store) {
+                $storesAllowed['stores'][] = $store;
             }
         }
 
@@ -674,6 +672,69 @@ class Uber
 
         // Return Data
         return $storesAllowed;
+    }
+
+    /**
+     * getOrganizationStores
+     *
+     * Return the Uber stores covering the given address for a single organization.
+     *
+     * The response is cached because a shipping rate collection runs once per organization
+     * and repeats for every quote recalculation on the same address. An empty result is a
+     * valid answer -- no store in range -- and is cached as such, so an uncovered address
+     * is not re-queried on every rate request. Failed requests are never cached.
+     *
+     * @param string $organizationId
+     * @param string $customerAddress
+     * @param array $requestData
+     * @param int|null $storeId
+     * @return array
+     * @throws Exception
+     */
+    private function getOrganizationStores(
+        string $organizationId,
+        string $customerAddress,
+        array $requestData,
+        int|null $storeId = null
+    ): array {
+        // Already resolved for this address?
+        $cachedStores = $this->storesCache->load($organizationId, $customerAddress, $storeId);
+        if ($cachedStores !== null) {
+            $this->helper->logDebug(
+                "Uber Stores Closest CACHE HIT [$organizationId]: $customerAddress "
+                . "(" . count($cachedStores) . " stores)"
+            );
+            return $cachedStores;
+        }
+
+        // Get endpoint URL
+        $getWarehouseClosestEndpoint = $this->helper->buildRequestURL(
+            "direct/organizations/$organizationId/stores?address=$customerAddress"
+        );
+
+        // Send Request
+        $uberRequest = $this->ws->doRequest($getWarehouseClosestEndpoint, $requestData, "GET");
+
+        // Get Body / Content
+        $responseBody = json_decode($uberRequest->getBody()->getContents(), true);
+
+        // Request ERROR
+        if ($uberRequest->getStatusCode() !== 200) {
+            $this->helper->log("Uber Stores Closest Customer Address: $customerAddress");
+            $this->helper->log("Uber Stores Closest Request: " . json_encode($requestData));
+            $this->helper->log(__("ERROR: Uber Stores Closest: %1", json_encode($responseBody)));
+            throw new Exception($responseBody['code'] ?? '');
+        }
+
+        $stores = [];
+        if (!empty($responseBody['stores']) && is_array($responseBody['stores'])) {
+            $stores = $responseBody['stores'];
+        }
+
+        // Keep the answer, empty results included
+        $this->storesCache->save($stores, $organizationId, $customerAddress, $storeId);
+
+        return $stores;
     }
 
     /**

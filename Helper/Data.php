@@ -32,6 +32,8 @@ class Data extends AbstractHelper
 
     public const STORE_NAME_CONFIG_PATH = 'general/store_information/name';
 
+    public const STORES_CACHE_DEFAULT_LIFETIME = 3600;
+
     public const UBER_DELIVERED_STATUS = 'uber_delivered';
 
     public const UBER_ORDER_STATUS = [
@@ -141,6 +143,32 @@ class Data extends AbstractHelper
     public function isDebugEnabled($storeId = null): bool
     {
         return (bool)$this->getConfigCarrierData('debug', $storeId);
+    }
+
+    /**
+     * isStoresCacheEnabled
+     * @param $storeId
+     * @return bool
+     */
+    public function isStoresCacheEnabled($storeId = null): bool
+    {
+        return (bool)$this->getConfigCarrierData('stores_cache', $storeId);
+    }
+
+    /**
+     * getStoresCacheLifetime
+     *
+     * Returns the FindStores cache TTL in seconds, configured in minutes by the admin
+     * @param $storeId
+     * @return int
+     */
+    public function getStoresCacheLifetime($storeId = null): int
+    {
+        $lifetimeInMinutes = (int)$this->getConfigCarrierData('stores_cache_lifetime', $storeId);
+
+        return $lifetimeInMinutes > 0
+            ? $lifetimeInMinutes * 60
+            : self::STORES_CACHE_DEFAULT_LIFETIME;
     }
 
     /**
